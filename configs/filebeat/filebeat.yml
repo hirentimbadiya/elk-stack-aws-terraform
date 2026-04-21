@@ -1,0 +1,156 @@
+# =============================================================================
+# Filebeat configuration — ships logs from application servers to Logstash
+# Deploy this file to /etc/filebeat/filebeat.yml on any monitored host.
+# =============================================================================
+
+# ---- Inputs ----
+filebeat.inputs:
+
+  # Application JSON logs (structured)
+  - type: filestream
+    id: app-json-logs
+    paths:
+      - /var/log/app/*.json
+      - /var/log/app/**/*.json
+    fields:
+      log_type: application
+      format: json
+    fields_under_root: true
+    parsers:
+      - ndjson:
+          keys_under_root: true
+          overwrite_keys: false
+          add_error_key: true
+          message_key: message
+    ignore_older: 6h
+    close_inactive: 5m
+
+  # Application plain-text logs
+  - type: filestream
+    id: app-text-logs
+    paths:
+      - /var/log/app/*.log
+    fields:
+      log_type: application
+      format: plain
+    fields_under_root: true
+    multiline:
+      type: pattern
+      pattern: '^\d{4}-\d{2}-\d{2}|^\[20'
+      negate: true
+      match: after
+      max_lines: 50
+    ignore_older: 6h
+    close_inactive: 5m
+
+  # Nginx access logs
+  - type: filestream
+    id: nginx-access
+    paths:
+      - /var/log/nginx/access.log
+    fields:
+      log_type: nginx
+      nginx_log: access
+    fields_under_root: true
+    ignore_older: 6h
+
+  # Nginx error logs
+  - type: filestream
+    id: nginx-error
+    paths:
+      - /var/log/nginx/error.log
+    fields:
+      log_type: nginx
+      nginx_log: error
+    fields_under_root: true
+    ignore_older: 6h
+
+  # System auth logs
+  - type: filestream
+    id: auth-logs
+    paths:
+      - /var/log/auth.log
+    fields:
+      log_type: system
+      source_type: auth
+    fields_under_root: true
+    ignore_older: 24h
+
+  # Syslog
+  - type: filestream
+    id: syslog
+    paths:
+      - /var/log/syslog
+    fields:
+      log_type: system
+      source_type: syslog
+    fields_under_root: true
+    ignore_older: 24h
+
+# ---- Processors ----
+processors:
+  # Add host metadata (hostname, OS, IP)
+  - add_host_metadata:
+      when.not.contains.tags: forwarded
+
+  # Add cloud metadata (AWS instance ID, region, AZ)
+  - add_cloud_metadata: ~
+
+  # Drop verbose fields to reduce index size
+  - drop_fields:
+      fields:
+        - agent.ephemeral_id
+        - agent.id
+        - agent.version
+        - ecs.version
+        - input.type
+        - log.offset
+      ignore_missing: true
+
+  # Rename agent to beat_agent to avoid ES mapping conflicts
+  - rename:
+      fields:
+        - from: agent
+          to: beat_agent
+      ignore_missing: true
+      fail_on_error: false
+
+  # Rename log.file.path to source for readability
+  - rename:
+      fields:
+        - from: log.file.path
+          to: source
+      ignore_missing: true
+      fail_on_error: false
+
+# ---- Output to Logstash ----
+output.logstash:
+  hosts: ["${logstash_host}:5044"]
+  loadbalance: true
+  compression_level: 3
+  bulk_max_size: 2048
+  worker: 2
+
+# ---- Logging ----
+logging.level: info
+logging.to_files: true
+logging.files:
+  path: /var/log/filebeat
+  name: filebeat.log
+  keepfiles: 5
+  permissions: "0644"
+
+# ---- Monitoring ----
+http.enabled: true
+http.host: "127.0.0.1"
+http.port: 5066
+
+# ---- Queue (memory-backed with flush interval) ----
+queue.mem:
+  events: 4096
+  flush.min_events: 512
+  flush.timeout: 5s
+
+# ---- General ----
+name: "${hostname}"
+tags: ["${environment}"]

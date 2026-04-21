@@ -1,0 +1,21 @@
+aws_region  = "us-east-1"
+environment = "dev"
+
+# Instance sizing (adjust for production)
+elasticsearch_instance_type = "t3.medium"
+logstash_instance_type      = "t3.medium"
+kibana_instance_type        = "t3.small"
+elasticsearch_volume_size   = 50
+
+elk_version = "8.17.0"
+
+# Restrict access (replace the example CIDRs with your IP or office VPN range)
+allowed_ssh_cidrs    = ["203.0.113.10/32"]
+allowed_kibana_cidrs = ["203.0.113.10/32"]
+
+# If you use an existing EC2 key pair, set both key_name and the matching local private key path
+# key_name         = "my-existing-keypair"
+# private_key_path = "~/.ssh/my-existing-keypair.pem"
+
+log_retention_days = 30
+snapshot_schedule  = "0 2 * * *"
